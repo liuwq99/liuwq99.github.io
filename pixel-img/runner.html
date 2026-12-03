@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>像素跑步 · Pixi</title>
+<style>
+  :root { accent-color: #679b63; }  /* 滑块主题色：茶青绿 */
+  body {
+    background: #faf3e3; color: #3a2a22;
+    font-family: "Microsoft YaHei", sans-serif;
+    margin: 0; min-height: 100vh;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+  }
+  h1 { font-size: 22px; margin: 0; letter-spacing: 2px; }
+  .hint { font-size: 13px; color: #8a7a66; margin: 0; }
+  #stage {
+    line-height: 0; border-radius: 4px; overflow: hidden;
+    box-shadow: 0 4px 16px rgba(58, 42, 34, .18);
+  }
+  #stage canvas {
+    display: block; image-rendering: pixelated;
+    max-width: min(92vw, 800px); height: auto;
+  }
+  #controls { display: flex; align-items: center; gap: 12px; width: min(92vw, 800px); }
+  #timeline { flex: 1; }
+  #frameLabel { font-size: 13px; min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+  button {
+    font-family: inherit; font-size: 13px; padding: 4px 12px;
+    border: 1px solid #3a2a22; border-radius: 4px;
+    background: #f5f2ea; color: #3a2a22; cursor: pointer;
+  }
+  button:hover { background: #efe8d8; }
+</style>
+</head>
+<body>
+  <h1>像素跑步 · Pixi</h1>
+  <p class="hint">拖动滑块逐帧查看跑步姿势，也可以点「播放」连续播放</p>
+  <div id="stage"></div>
+  <div id="controls">
+    <button id="playBtn">⏸ 暂停</button>
+    <input id="timeline" type="range" min="0" max="6" step="0.01" value="0">
+    <span id="frameLabel">第 1 / 6 帧</span>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js"></script>
+  <script>
+  "use strict";
+
+  // ===== 调色板（呼应 gen_pixel_art.py：奶茶描边棕 / 茶青绿上衣 / 宣纸白鞋） =====
+  const PAL = {
+    ".": null,
+    K: "#3a2a22",  // 描边
+    H: "#5a4030",  // 头发
+    S: "#f0c8a0",  // 皮肤
+    T: "#679b63",  // 上衣·茶青绿
+    t: "#567f53",  // 上衣暗部
+    P: "#3f4a5f",  // 裤子
+    W: "#f5f2ea",  // 鞋面
+    w: "#c9c2b4",  // 鞋底
+  };
+
+  // ===== 跑步循环帧图（16 x 22，面向右；字符对应 PAL，姿势可直接改字符串） =====
+  // 6 帧：触地A → 缓冲A → 交换步 → 腾空 → 触地B → 缓冲B，循环往复
+  const FRAMES = [
+    [ // 帧1：右脚前触地，后腿蹬伸离地，近臂后摆
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "..KTTTTTTTTK....",
+      "..SSTTTTTTTKSS..",
+      ".SSTTTTTTTTKSS..",
+      ".SSttttttttK....",
+      "SS.KPPPPPPK.....",
+      "....PPP..PPP....",
+      "....PP...PPP....",
+      "...PP....PP.....",
+      "..PP......PP....",
+      ".PP.......PP....",
+      ".WW.......PP....",
+      "WWW........WWWW.",
+      "w...........wwww"
+    ],
+    [ // 帧2：重心压低，前腿弯曲支撑，后腿折叠前收，身体最低
+      "................",
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "..KTTTTTTTTK....",
+      "SSKSSTTTTTTK....",
+      "..KTTSSTTTTTK...",
+      "...KPSSPPPK.....",
+      ".....PP.PP......",
+      ".....PP.PP......",
+      "....PP...PP.....",
+      "...WWW..PP......",
+      "...WWW..PP......",
+      "........PP......",
+      ".......WWWW.....",
+      ".......wwww....."
+    ],
+    [ // 帧3：支撑腿直立，摆动膝前抬，身体居中
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "..KTTTTTTTTK....",
+      "..KTTTTTTTTKSS..",
+      "SSKTTTTTTTTKSS..",
+      "..KttttttttK....",
+      "...KPPPPPPK.....",
+      "........PPPPP...",
+      "........PP.PP...",
+      "........PP.PP...",
+      "........PPWWW...",
+      "........PP.WW...",
+      "........PP......",
+      ".......WWWWW....",
+      ".......wwwww...."
+    ],
+    [ // 帧4：蹬伸腾空，双足离地，身体最高（底部留空 2 行）
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "S.KTTTTTTTTKSS..",
+      ".SKTTTTTTTTK....",
+      "..KttttttttK....",
+      "...KPPPPPPK.....",
+      "....PPPPPPPP....",
+      "...PPP....PP....",
+      "...PP.....PP....",
+      "..PP......PP....",
+      ".WW......WWW....",
+      "WW.......WWW....",
+      "..........ww....",
+      "................",
+      "................"
+    ],
+    [ // 帧5：另一条腿前触地，近臂前摆（与帧1手臂相反）
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "..KTTTTTTTTK....",
+      "..KTTTTTTTTKSS..",
+      "SSKTTTTTTTTK.SS.",
+      "..KttttttttK....",
+      "...KPPPPPPK.....",
+      "....PPP..PPP....",
+      "....PP...PPP....",
+      "...PP....PPP....",
+      "..PP......PP....",
+      ".PP.......PP....",
+      ".WW.......WW....",
+      "WWW........WWWW.",
+      "w...........wwww"
+    ],
+    [ // 帧6：再次压低缓冲，手臂位置与帧2相反
+      "................",
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "..KTTTTTTTTK....",
+      ".SSTTTTTTTTKSS..",
+      ".SSttttttttKSS..",
+      "SS.KPPPPPPK.SS..",
+      ".....PP.PP......",
+      ".....PP.PP......",
+      "....PP...PP.....",
+      "...WWW..PP......",
+      "...WWW..PP......",
+      "........PP......",
+      ".......WWWW.....",
+      ".......wwww....."
+    ]
+  ];
+
+  // ===== 场景常量（逻辑分辨率 160 x 96，整数放大 5 倍，呼应 SC=8 的最近邻放大手法） =====
+  const SCALE = 5, W = 160, H = 96;
+  const ROAD_Y = 76;                          // 路面上沿，脚踩的位置
+  const DASH_PERIOD = 18, DASH_W = 8;         // 车道虚线：8px 段 + 10px 空隙
+  const FRAMES_COUNT = FRAMES.length;         // 6
+  const CYCLE_PX = DASH_PERIOD;               // 一个跑步循环恰好滚过一个虚线周期 → 拖满一圈无缝衔接
+
+  const SKY_TOP = "#fdf3d6", SKY_LOW = "#fbebc0";
+  const ROAD = "#4a4440", ROAD_EDGE = "#6a625a", ROAD_DARK = "#383430", DASH = "#f2ede1";
+
+  // ===== 由帧图字符串生成最近邻纹理（1 字符 = 1 像素） =====
+  function makeTexture(rows) {
+    const c = document.createElement("canvas");
+    c.width = rows[0].length;
+    c.height = rows.length;
+    const ctx = c.getContext("2d");
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        const col = PAL[row[x]];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    });
+    const tex = PIXI.Texture.from(c);
+    tex.source.scaleMode = "nearest";  // 最近邻放大，保持硬边
+    return tex;
+  }
+
+  (async () => {
+    if (typeof PIXI === "undefined") {
+      document.getElementById("stage").innerHTML =
+        "<p style='line-height:1.6'>pixi.js 加载失败：请检查网络后刷新，或把 pixi.min.js 下载到本地改为本地引用。</p>";
+      return;
+    }
+
+    const app = new PIXI.Application();
+    await app.init({ width: W * SCALE, height: H * SCALE, background: SKY_TOP, antialias: false });
+    document.getElementById("stage").appendChild(app.canvas);
+
+    const world = new PIXI.Container();
+    world.scale.set(SCALE);
+    app.stage.addChild(world);
+
+    // 天空两段平涂（呼应 sky_color 的分段渐变手法）
+    const sky = new PIXI.Graphics();
+    sky.rect(0, 0, W, 32).fill(SKY_TOP);
+    sky.rect(0, 32, W, ROAD_Y - 32).fill(SKY_LOW);
+    world.addChild(sky);
+
+    // 马路（上沿亮线、下沿暗线）
+    const road = new PIXI.Graphics();
+    road.rect(0, ROAD_Y, W, H - ROAD_Y).fill(ROAD);
+    road.rect(0, ROAD_Y, W, 1).fill(ROAD_EDGE);
+    road.rect(0, H - 1, W, 1).fill(ROAD_DARK);
+    world.addChild(road);
+
+    // 车道虚线（放在可平移的容器里，范围多铺一个周期便于回卷）
+    const dashes = new PIXI.Container();
+    for (let x = -DASH_PERIOD; x < W + DASH_PERIOD; x += DASH_PERIOD) {
+      const d = new PIXI.Graphics();
+      d.rect(x, 86, DASH_W, 2).fill(DASH);
+      dashes.addChild(d);
+    }
+    world.addChild(dashes);
+
+    // 跑步小人（原地跑，脚踩路面上沿）
+    const textures = FRAMES.map(makeTexture);
+    const runner = new PIXI.Sprite(textures[0]);
+    runner.anchor.set(0.5, 1);
+    runner.x = 80;
+    runner.y = ROAD_Y;
+    world.addChild(runner);
+
+    // ===== 时间轴：连续值 0→6，帧号取整数、路面位移取连续值 =====
+    const slider = document.getElementById("timeline");
+    const label = document.getElementById("frameLabel");
+    const playBtn = document.getElementById("playBtn");
+    let t = 0;                // 播放头（0→6 循环）
+    let playing = true;
+    const FRAME_FPS = 10;     // 每秒 10 帧，一个跑步循环 0.6 秒
+
+    function apply(v) {
+      const f = Math.floor(v) % FRAMES_COUNT;
+      runner.texture = textures[f];
+      dashes.x = -(((v / FRAMES_COUNT) * CYCLE_PX) % CYCLE_PX);
+      label.textContent = `第 ${f + 1} / ${FRAMES_COUNT} 帧`;
+    }
+    apply(t);
+
+    slider.addEventListener("input", () => { t = +slider.value; apply(t); });
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "⏸ 暂停" : "▶ 播放";
+    });
+
+    app.ticker.add(() => {
+      if (!playing) return;
+      t = (t + (app.ticker.deltaMS / 1000) * FRAME_FPS) % FRAMES_COUNT;
+      slider.value = t;
+      apply(t);
+    });
+  })();
+  </script>
+</body>
+</html>
