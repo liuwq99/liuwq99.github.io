@@ -1,0 +1,66 @@
+{
+ "pinyin": "jiān shōu bìng xù",
+ "title_parts": [["兼", "ink"], ["收", "gold"], ["并", "blue"], ["蓄", "red"]],
+ "shots": [
+  {
+   "dur": 9.5,
+   "map": ["31:...........................", ",,,,,,,,,,,,,,,,,,,,,,,,,,,", "16:###########################"],
+   "bg": [{"t": 0, "top": "#f0b070", "bottom": "#f9e4c0"}],
+   "entities": [
+    {"sprite": "cloud", "keys": [{"t": 0, "x": 236, "y": 30}, {"t": 9.5, "x": -20, "y": 30}]},
+    {"sprite": "jar", "scale": 3, "keys": [{"t": 0, "x": 108, "y": 248}, {"t": 7.0, "label": "蓄"}]},
+    {"actor": "stick", "keys": [{"t": 0, "x": 40, "y": 248, "pose": "stand"}, {"t": 0.6, "anim": "wave"}]},
+    {"sprite": "book", "scale": 2, "label": "西学", "keys": [
+     {"t": 0, "x": -30, "y": 150, "visible": false},
+     {"t": 0.6, "visible": true},
+     {"t": 2.0, "x": 108, "y": 218, "ease": true},
+     {"t": 2.01, "visible": false}]},
+    {"sprite": "scroll", "scale": 2, "label": "佛经", "keys": [
+     {"t": 0, "x": 246, "y": 130, "visible": false},
+     {"t": 2.0, "visible": true},
+     {"t": 3.4, "x": 108, "y": 218, "ease": true},
+     {"t": 3.41, "visible": false}]},
+    {"sprite": "note", "scale": 2, "label": "胡乐", "keys": [
+     {"t": 0, "x": -30, "y": 190, "visible": false},
+     {"t": 3.4, "visible": true},
+     {"t": 4.8, "x": 108, "y": 218, "ease": true},
+     {"t": 4.81, "visible": false}]},
+    {"sprite": "teapot", "scale": 2, "label": "茶", "keys": [
+     {"t": 0, "x": 246, "y": 170, "visible": false},
+     {"t": 4.8, "visible": true},
+     {"t": 6.2, "x": 108, "y": 218, "ease": true},
+     {"t": 6.21, "visible": false}]},
+    {"sprite": "book", "scale": 2, "keys": [{"t": 0, "x": 48, "y": 188, "visible": false}, {"t": 6.6, "visible": true}]},
+    {"sprite": "scroll", "scale": 2, "keys": [{"t": 0, "x": 88, "y": 188, "visible": false}, {"t": 6.8, "visible": true}]},
+    {"sprite": "note", "scale": 2, "keys": [{"t": 0, "x": 128, "y": 188, "visible": false}, {"t": 7.0, "visible": true}]},
+    {"sprite": "teapot", "scale": 2, "keys": [{"t": 0, "x": 168, "y": 188, "visible": false}, {"t": 7.2, "visible": true}]}
+   ],
+   "fx": [
+    {"fx": "burst", "t": [2.0, 2.5], "xy": [108, 216], "n": 6, "dist": 14},
+    {"fx": "burst", "t": [3.4, 3.9], "xy": [108, 216], "n": 6, "dist": 14},
+    {"fx": "burst", "t": [4.8, 5.3], "xy": [108, 216], "n": 6, "dist": 14},
+    {"fx": "burst", "t": [6.2, 6.7], "xy": [108, 216], "n": 6, "dist": 14},
+    {"fx": "ring", "t": [6.6, 7.6], "xy": [108, 232], "r": [10, 44]}
+   ],
+   "captions": [
+    {"t": [0.2, 2.0], "text": "西方的书来了——收！"},
+    {"t": [2.0, 3.4], "text": "印度的佛经来了——收！"},
+    {"t": [3.4, 4.8], "text": "西域的音乐来了——收！"},
+    {"t": [4.8, 6.4], "text": "还有茶——也收！"},
+    {"t": [6.4, 8.0], "text": "不管是什么，都收下、都留着"},
+    {"t": [8.0, 9.5], "text": "这就叫：兼收并蓄"}
+   ]
+  },
+  {
+   "type": "card", "dur": 5.5, "pinyin": "jiān shōu bìng xù",
+   "head": [["兼", "ink"], ["收", "gold"], ["并", "blue"], ["蓄", "red"]],
+   "rows": [
+    {"left": "兼收", "right": "不同的东西，都收下来"},
+    {"left": "并蓄", "right": "一起存放、保留"}
+   ],
+   "meaning": "对不同的人或事物都能同时收容、保留。",
+   "tip": "关键词是「包容」：不排斥别人，也不丢掉自己。",
+   "example": "中华文明始终在兼收并蓄中历久弥新。"
+  }
+ ]
+}

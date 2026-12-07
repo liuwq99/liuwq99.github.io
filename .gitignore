@@ -1,2 +1,5 @@
 .zcode
 AGENTS.md
+__pycache__/
+.idea/
+out/

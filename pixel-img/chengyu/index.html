@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<!-- 呼应 runner.html 的单文件像素动画路线：字符串帧图 + PAL 调色板 + Pixi 最近邻放大。
+     V2：画布 240×150（SCALE=4）；三个场景按成语本义重做——
+       源远流长：全绿青山，大河自峰顶蜿蜒而下、绕着山脚转出大弯，越流越宽；
+       连绵不绝：小人一蹦一跳沿周期山脊翻山，蹦完一座又一座，山顶插朱砂小旗；
+       博大精深：图书馆内，白发长者坐在放满书的大书架前伏案翻书。
+     成语文字与 chengyu/data/第一至四组成语.json 第一组前三条一字不差（硬编码，不加载 data.js）。
+     调姿势：直接改 FRAMES_* 字符串，再运行 python preview_chengyu.py 看帧预览图。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>成语像素动画 · Pixi</title>
+<style>
+  :root { accent-color: #679b63; }  /* 滑块主题色：茶青绿 */
+  body {
+    background: #faf3e3; color: #3a2a22;
+    font-family: "Microsoft YaHei", sans-serif;
+    margin: 0; min-height: 100vh; padding: 24px 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+  }
+  h1 { font-size: 22px; margin: 0; letter-spacing: 2px; }
+  .hint { font-size: 13px; color: #8a7a66; margin: 0; }
+  #tabs { display: flex; gap: 10px; }
+  #tabs button {
+    font-family: inherit; font-size: 14px; padding: 6px 18px;
+    border: 1px solid #3a2a22; border-radius: 16px;
+    background: #f5f2ea; color: #3a2a22; cursor: pointer;
+  }
+  #tabs button:hover { background: #efe8d8; }
+  #tabs button.active { background: #679b63; color: #fff; border-color: #567f53; }
+  #stage {
+    line-height: 0; border-radius: 4px; overflow: hidden;
+    box-shadow: 0 4px 16px rgba(58, 42, 34, .18);
+  }
+  #stage canvas {
+    display: block; image-rendering: pixelated;
+    max-width: min(92vw, 960px); height: auto;
+  }
+  #controls { display: flex; align-items: center; gap: 12px; width: min(92vw, 960px); }
+  #timeline { flex: 1; }
+  #speedSel {
+    font-family: inherit; font-size: 13px; padding: 3px 6px;
+    border: 1px solid #3a2a22; border-radius: 4px;
+    background: #f5f2ea; color: #3a2a22; cursor: pointer;
+  }
+  #frameLabel { font-size: 13px; min-width: 84px; text-align: right; font-variant-numeric: tabular-nums; }
+  #say { font-size: 14px; min-width: 84px; color: #a04b3c; font-weight: 600; }
+  button {
+    font-family: inherit; font-size: 13px; padding: 4px 12px;
+    border: 1px solid #3a2a22; border-radius: 4px;
+    background: #f5f2ea; color: #3a2a22; cursor: pointer;
+  }
+  button:hover { background: #efe8d8; }
+  #info {
+    width: min(92vw, 960px); background: #fffdf6;
+    border: 1px solid #e3d9c4; border-radius: 8px; padding: 14px 18px;
+  }
+  #idiomTitle { font-size: 26px; font-weight: 700; }
+  #idiomPinyin { font-size: 14px; color: #8a7a66; font-weight: 400; margin-left: 10px; }
+  .sec { margin-top: 10px; font-size: 13px; line-height: 1.8; }
+  .secLabel {
+    display: inline-block; background: #efe4cf; color: #6b5a3e;
+    border-radius: 4px; padding: 1px 8px; margin-right: 8px; font-size: 12px;
+  }
+  #idiomScene { color: #567f53; }
+  #idiomMemory {
+    display: block; margin-top: 6px;
+    border: 1px dashed #c9a86a; background: #fbf3df;
+    border-radius: 6px; padding: 8px 10px;
+  }
+</style>
+</head>
+<body>
+  <h1>成语像素动画 · Pixi</h1>
+  <p class="hint">切换成语看动画，画面演的就是成语本义。拖动滑块逐帧查看，点「播放」连续播放，右侧可调倍速</p>
+  <div id="tabs"></div>
+  <div id="stage"></div>
+  <div id="controls">
+    <button id="playBtn">⏸ 暂停</button>
+    <input id="timeline" type="range" min="0" max="48" step="0.01" value="0">
+    <select id="speedSel">
+      <option value="0.5">0.5×</option>
+      <option value="1" selected>1×</option>
+      <option value="1.5">1.5×</option>
+      <option value="2">2×</option>
+    </select>
+    <span id="frameLabel">第 1 / 48 帧</span>
+    <span id="say"></span>
+  </div>
+  <div id="info">
+    <div id="idiomTitle"></div>
+    <div class="sec"><span class="secLabel">解释</span><span id="idiomMeaning"></span></div>
+    <div class="sec"><span class="secLabel">画面寓意</span><span id="idiomScene"></span></div>
+    <div class="sec"><span class="secLabel">记忆方法</span><span id="idiomMemory"></span></div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/pixi.js@8.23.0/dist/pixi.min.js"></script>
+  <script>
+  "use strict";
+
+  // ===== 通用：由帧图字符串生成最近邻纹理（1 字符 = 1 像素，呼应 runner.html） =====
+  function makeTexture(rows, pal) {
+    const c = document.createElement("canvas");
+    c.width = rows[0].length;
+    c.height = rows.length;
+    const ctx = c.getContext("2d");
+    rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        const col = pal[row[x]];
+        if (!col) continue;
+        ctx.fillStyle = col;
+        ctx.fillRect(x, y, 1, 1);
+      }
+    });
+    const tex = PIXI.Texture.from(c);
+    tex.source.scaleMode = "nearest";  // 最近邻放大，保持硬边
+    return tex;
+  }
+
+  // ===== 通用：正弦山脊（呼应 gen_pixel_art.py 的 LAYERS 分层山手法） =====
+  function addRidge(world, base, amp, wl, phase, color, bottom) {
+    const g = new PIXI.Graphics();
+    const pts = [];
+    for (let x = 0; x <= W; x += 2) pts.push(x, Math.round(base + amp * Math.sin(x / wl + phase)));
+    g.poly([...pts, W, bottom, 0, bottom]).fill(color);
+    world.addChild(g);
+    return g;
+  }
+
+  // ===== 通用：云（呼应 gen_pixel_art.py 的 cloud 三层横条手法） =====
+  function makeCloud(w) {
+    const c = new PIXI.Container();
+    const g = new PIXI.Graphics();
+    g.rect(-((w - 4) / 2), 0, w - 4, 2).fill("#ffffff");
+    g.rect(-(w / 2), 1, w, 2).fill("#ffffff");
+    g.rect(-((w - 6) / 2), 3, w - 6, 1).fill("#e6e0d0");
+    c.addChild(g);
+    return c;
+  }
+
+  // ===== 通用：折线上取点（s ∈ [0,1) 沿顶点折线的弧长位置），用于河水泡沫下行 =====
+  function pathPos(pts, s) {
+    const segs = [];
+    let total = 0;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1];
+      const L = Math.hypot(dx, dy);
+      segs.push({ x: pts[i][0], y: pts[i][1], dx, dy, L });
+      total += L;
+    }
+    let d = s * total;
+    for (const sg of segs) {
+      if (d <= sg.L) return [sg.x + sg.dx * d / sg.L, sg.y + sg.dy * d / sg.L];
+      d -= sg.L;
+    }
+    const last = segs[segs.length - 1];
+    return [last.x + last.dx, last.y + last.dy];
+  }
+
+  // ===== 成语文字（与 chengyu/data/第一至四组成语.json 第一组前三条一字不差） =====
+  const INFO = [
+    {
+      成语: "源远流长", 拼音: "yuán yuǎn liú cháng",
+      解释: "源头远，水流长。也比喻历史悠久。",
+      画面: "大河从远处高高的青山上蜿蜒而下，绕着山脚转出大弯，越汇越宽流向前方——源头虽远，水流绵长。",
+      记忆方法: "想象一条大河从上古流到今天，源头远得看不见，水流长得没尽头——源头一远水流就长，历史自然久远，就是“源远流长”。"
+    },
+    {
+      成语: "连绵不绝", 拼音: "lián mián bù jué",
+      解释: "意思是连续而不中断。",
+      画面: "小人一蹦一跳地翻山，蹦过一座山顶，前面又是下一座——一座接一座，连绵不绝。",
+      记忆方法: "喷嚏“阿嚏阿嚏阿嚏”连打一串根本停不下来——连续不断、中间没断口，就是“连绵不绝”。山连山、雨连雨，都一样。"
+    },
+    {
+      成语: "博大精深", 拼音: "bó dà jīng shēn",
+      解释: "博大：广大。精深：精湛深刻。形容学识、思想、理论广博丰富，精湛深刻。",
+      画面: "图书馆里，白发长者坐在放满书的大书架前伏案翻书，一页接一页——学海博大，愈读愈见精深。",
+      记忆方法: "把学问想成大海：“博大”是海面宽得望不到边，“精深”是海水深得探不到底——越学越觉得自己渺小，就是“博大精深”。"
+    }
+  ];
+
+  // ===== 场景常量（逻辑分辨率 240 x 150，整数放大 4 倍，呼应 runner.html） =====
+  const SCALE = 4, W = 240, H = 150;
+  const FRAME_FPS = 10;   // 默认每秒帧数（各动画可用自己的 fps 覆盖）
+
+  // ================================================================
+  // 动画一：源远流长 —— 大河从远处高处雪山逐级跌落，流经中山、瀑布，
+  //          汇成近处低山间的宽河。无字符串帧：全部运动由播放头 v 驱动，可拖滑块回放。
+  // ================================================================
+  const YUAN_N = 48;   // 播放头一圈 = 48 帧 @10fps = 4.8s，白点恰好各绕河一圈 → 无缝
+
+  function buildYuan(world) {
+    // 天空两段平涂
+    const sky = new PIXI.Graphics();
+    sky.rect(0, 0, W, 56).fill("#fdf3d6");
+    sky.rect(0, 56, W, 46).fill("#fbebc0");
+    world.addChild(sky);
+
+    // 右上小太阳（两色圆，呼应 gen_pixel_art.py 的太阳画法）
+    const sun = new PIXI.Graphics();
+    sun.circle(204, 26, 8).fill("#f99e4c");
+    sun.circle(204, 26, 5).fill("#fdba69");
+    world.addChild(sun);
+
+    // 全绿群山：远山最浅、越近越深（呼应 gen_pixel_art.py 的分层山手法）
+    const m1 = new PIXI.Graphics();                       // 远处高山 = 源头
+    m1.poly([12, 116, 64, 40, 116, 116]).fill("#b7cda8");
+    world.addChild(m1);
+    addRidge(world, 92, 6, 26, 1, "#a5c49a", H);          // 中景山脊
+    const m2 = new PIXI.Graphics();                       // 中景高山（河要绕过去的那座）
+    m2.poly([128, 116, 178, 74, 228, 116]).fill("#9dbb7d");
+    world.addChild(m2);
+    addRidge(world, 124, 6, 20, 3, "#86a869", H);         // 近处低山
+
+    // 峰顶泉潭 + 闪烁泉眼（源头）
+    const pool = new PIXI.Graphics();
+    pool.rect(58, 42, 12, 5).fill("#7fb3d5");
+    pool.rect(58, 42, 12, 1).fill("#e8f2fa");
+    world.addChild(pool);
+    const spring = new PIXI.Graphics();
+    spring.rect(63, 43, 2, 2).fill("#ffffff");
+    world.addChild(spring);
+
+    // 大河：中心线从峰顶蜿蜒而下，绕过中景高山山脚转出大弯，越到下游越宽
+    const RIVER = [
+      [64, 44], [86, 62], [104, 86], [100, 108], [124, 128],
+      [160, 122], [200, 124], [238, 118]
+    ];
+    // 沿中心线用法向偏移生成渐宽带状多边形（深岸 → 主水体 → 亮色中心流）
+    function riverBand(w0, w1, color) {
+      const K = 60, left = [], right = [];
+      for (let i = 0; i <= K; i++) {
+        const s = i / K;
+        const [cx, cy] = pathPos(RIVER, s);
+        const [ax, ay] = pathPos(RIVER, Math.min(1, s + 0.01));
+        const [bx, by] = pathPos(RIVER, Math.max(0, s - 0.01));
+        let dx = ax - bx, dy = ay - by;
+        const L = Math.hypot(dx, dy) || 1;
+        dx /= L; dy /= L;
+        const w = (w0 + (w1 - w0) * s) / 2;
+        left.push(cx - dy * w, cy + dx * w);
+        right.push(cx + dy * w, cy - dx * w);
+      }
+      const g = new PIXI.Graphics();
+      g.poly([...left, ...right.reverse()]).fill(color);
+      world.addChild(g);
+    }
+    riverBand(3, 26, "#4f8cb5");   // 深色河岸底
+    riverBand(2, 20, "#6aa3c8");   // 主水体
+    riverBand(1, 12, "#7fb3d5");   // 亮色中心流
+
+    // 河面流动白点（沿中心线下行，一圈各绕河一遍 → 无缝，可拖滑块回放）
+    const FLOW_N = 14;
+    const flows = [];
+    for (let i = 0; i < FLOW_N; i++) {
+      const f = new PIXI.Graphics();
+      f.rect(0, 0, 2, 2).fill("#e8f2fa");
+      world.addChild(f);
+      flows.push(f);
+    }
+
+    // 低山芦苇点缀
+    const reeds = new PIXI.Graphics();
+    [[20, 9], [26, 11], [222, 9], [228, 11]].forEach(([x, len]) => {
+      reeds.rect(x, 130 - len, 1, len).fill("#6f9457");
+      reeds.rect(x, 128 - len, 1, 2).fill("#8a6d3f");
+    });
+    world.addChild(reeds);
+
+    const n = YUAN_N;
+    return {
+      n,
+      fps: 10,
+      lines: null,
+      sayFn: null,
+      apply(v) {
+        const f = Math.floor(v) % n;
+        spring.visible = f % 2 === 0;                       // 泉眼隔帧闪烁
+        for (let i = 0; i < FLOW_N; i++) {
+          const s = ((v / n) + i / FLOW_N) % 1;             // 14 个相位错开的白点
+          const [fx, fy] = pathPos(RIVER, s);
+          flows[i].x = Math.round(fx) - 1;
+          flows[i].y = Math.round(fy) - 1;
+        }
+      },
+      tick() {}
+    };
+  }
+
+  // ================================================================
+  // 动画二：连绵不绝 —— 小人沿周期山脊爬山，翻过一座又一座，山顶插朱砂小旗。
+  //          世界左移、小人脚踩地形轮廓（跑步机式无尽攀爬）。
+  // ================================================================
+  const PAL_LIANMIAN = {
+    ".": null,
+    "K": "#3a2a22",  // 描边
+    "H": "#5a4030",  // 头发
+    "S": "#f0c8a0",  // 皮肤
+    "T": "#679b63",  // 上衣·茶青绿
+    "t": "#567f53",  // 上衣暗部
+    "P": "#3f4a5f",  // 裤子
+    "W": "#f5f2ea",  // 鞋面
+    "w": "#c9c2b4"   // 鞋底
+  };
+  // 蹦跳小人帧图（16 x 22，2 帧：空中伸展 / 落地压缩；蹦跳起伏由播放头驱动）
+  const FRAMES_LIANMIAN = [
+    [ // 帧1：空中——身体舒展，双腿并拢后收
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "SSKTTTTTTTTKSS..",
+      "..KttttttttK....",
+      "....PPPPPP......",
+      "....WWWWWW......",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................",
+      "................"
+    ],
+    [ // 帧2：落地——头压低 4 像素，屈膝蹲稳，双脚踩地
+      "................",
+      "................",
+      "................",
+      "................",
+      "....KKKK........",
+      "...KHHHHK.......",
+      "..KHHHHHHK......",
+      "..KHHSSSSK......",
+      "..KHSSSKSK......",
+      "..KHSSSSSK......",
+      "...KSSSSK.......",
+      "....KKKK........",
+      "...KTTTTTTK.....",
+      "SSKTTTTTTTTKSS..",
+      "..KttttttttK....",
+      "...PPPPPPPP.....",
+      "..PPP....PPP....",
+      "..PP......PP....",
+      "..PP......PP....",
+      ".WWW......WWW...",
+      ".WWW......WWW...",
+      ".www......www..."
+    ]
+  ];
+
+  // 周期山脊轮廓：一座山一个周期，山顶恰好插旗
+  const MTN_P = 88, MTN_BASE = 132, MTN_AMP = 52;
+  const prof = (u) => MTN_BASE - MTN_AMP * Math.abs(Math.sin((Math.PI * u) / MTN_P));
+
+  function buildLianmian(world) {
+    // 天空两段平涂
+    const sky = new PIXI.Graphics();
+    sky.rect(0, 0, W, 64).fill("#fdf3d6");
+    sky.rect(0, 64, W, 40).fill("#fbebc0");
+    world.addChild(sky);
+
+    // 远景静山脊（衬托纵深）
+    addRidge(world, 78, 12, 30, 0, "#c8d8bc", H);
+
+    // 两朵云慢慢飘
+    const clouds = [[60, 14, 20, 6], [170, 26, 14, 4]].map(([x, y, w, sp]) => {
+      const c = makeCloud(w);
+      c.x = x; c.y = y;
+      world.addChild(c);
+      return { c, sp };
+    });
+
+    // 主山脊：周期轮廓画在可平移容器（左右各多铺一个周期，回卷无缝）
+    const range = new PIXI.Container();
+    const rg = new PIXI.Graphics();
+    const pts = [];
+    for (let x = -MTN_P; x <= W + MTN_P; x += 2) pts.push(x, Math.round(prof(x)));
+    rg.poly([...pts, W + MTN_P, H, -MTN_P, H]).fill("#7ea874");
+    range.addChild(rg);
+    // 每座山顶一面朱砂小旗（峰顶 u ≡ MTN_P/2）
+    for (let fx = -MTN_P + MTN_P / 2; fx <= W + MTN_P; fx += MTN_P) {
+      const fy = Math.round(prof(fx));
+      const fg = new PIXI.Graphics();
+      fg.rect(fx, fy - 7, 1, 7).fill("#3a2a22");
+      fg.rect(fx + 1, fy - 7, 3, 2).fill("#b5543f");
+      range.addChild(fg);
+    }
+    world.addChild(range);
+
+    // 蹦跳小人（脚踩地形轮廓，一蹦一跳地前进 = 跑步机式世界左移）
+    const manTex = FRAMES_LIANMIAN.map(r => makeTexture(r, PAL_LIANMIAN));
+    const man = new PIXI.Sprite(manTex[1]);
+    man.anchor.set(0.5, 1);
+    const MAN_X = 110;
+    man.x = MAN_X;
+    world.addChild(man);
+
+    let off = 0;   // 播放头即已走过的世界距离（0→MTN_P 循环，恰为一座山）
+    const HOPS_PER_MTN = 6;   // 每座山整蹦 6 下 → 循环边界蹦跳相位无缝
+    return {
+      n: MTN_P,
+      fps: 16,               // 16px/s，一座山约 5.5s，一蹦约 0.9s
+      lines: null,
+      sayFn() {
+        const u = (MAN_X + off) % MTN_P;                    // 在一座山内的位置
+        if (u >= MTN_P * 0.38 && u <= MTN_P * 0.62) return "又蹦过一座！";
+        if (u < MTN_P * 0.38) return "蹦上坡…";
+        return "落地歇半拍";
+      },
+      apply(v) {
+        off = v;
+        const phase = ((v * HOPS_PER_MTN) / MTN_P) % 1;     // 蹦跳相位
+        const air = Math.sin(phase * Math.PI);              // 0→1→0 一个蹦
+        range.x = -(v % MTN_P);
+        const lift = air > 0.3 ? Math.round(((air - 0.3) / 0.7) * 7) : 0;
+        man.y = Math.round(prof(MAN_X + v)) + 1 - lift;     // 脚踩地形 + 蹶起高度
+        man.texture = air > 0.3 ? manTex[0] : manTex[1];    // 空中伸展 / 落地压缩
+      },
+      tick(dsec, playing) {
+        if (!playing) return;
+        for (const cl of clouds) cl.c.x = (cl.c.x + dsec * cl.sp) % (W + 60);
+      }
+    };
+  }
+
+  // ================================================================
+  // 动画三：博大精深 —— 图书馆前白发长者伏案翻书，一页接一页。
+  // ================================================================
+  const PAL_BODA = {
+    ".": null,
+    "K": "#3a2a22",  // 描边
+    "M": "#8a5a33",  // 桌面木色
+    "W": "#f5f2ea",  // 书页·宣纸白
+    "G": "#d9d2c5",  // 灰白发须
+    "S": "#f0c8a0",  // 皮肤
+    "R": "#4a5a78",  // 长袍·藏青
+    "r": "#3a4762",  // 袍暗部
+    "C": "#7a3b2e"   // 书皮·棕红
+  };
+  // 长者读书帧图（30 x 26，8 帧：静读 ×2 → 抬手 → 掀页 → 翻页 → 落页 → 抬头 → 低头继续）
+  const FRAMES_BODA = [
+    [ // 帧1：静读，双眼闭拢成线
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRR............",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWWSS........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧2：静读
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRR............",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWWSS........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧3：抬手，右手离开书页
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRR..SS........",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWW..........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧4：掀页，右页角翘起
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRRWWWW........",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWW..........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧5：翻页，书页竖起倒向左边
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRWWWWRRR..........",
+      "........RRWWWWK...............",
+      "........SSWWWWK...............",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧6：落页，读完一页
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRR............",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWWSS........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧7：抬头望望天（睁眼）
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKSSSKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRR............",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWWSS........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ],
+    [ // 帧8：低头继续读
+      "...........GGGGGGG............",
+      "..........GGGGGGGGG...........",
+      ".........GGGGGGGGGGG..........",
+      ".........GGSSSSSSSGG..........",
+      ".........GSSKKSKKSG...........",
+      ".........GSSSSSSSG............",
+      ".........GWWWWWWWG............",
+      "..........WWWWWWW.............",
+      "...........WWWWW..............",
+      "..........RRRRRRR.............",
+      ".........RRRRRRRRR............",
+      "........RRWWWWWWWWWW..........",
+      "........SSWWWWKWWWWWSS........",
+      "........RRCCCCCCCCCC..........",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KMMMMMMMMMMMMMMMMMMMMMMMMK...",
+      ".KKKKKKKKKKKKKKKKKKKKKKKKKK...",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMMMMMMMMMMMMMMMMMMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KMMMK..............KMMMK....",
+      "..KKKKK..............KKKKK...."
+    ]
+  ];
+  // 每帧台词
+  const READ_LINES = [
+    "静读……", "静读……", "抬手", "掀页", "翻过一页", "读完一页", "抬头望望天", "低头继续"
+  ];
+
+  function buildBoda(world) {
+    // 室内：暖色墙面 + 墙裙 + 木地板
+    const room = new PIXI.Graphics();
+    room.rect(0, 0, W, 104).fill("#f3ead8");
+    room.rect(0, 96, W, 8).fill("#e8dcc4");                              // 墙裙
+    room.rect(0, 104, W, 46).fill("#b08c5a");                            // 地板
+    for (let y = 114; y < 150; y += 10) room.rect(0, y, W, 1).fill("#a07c4e");   // 地板横缝
+    [36, 96, 156, 216].forEach((x, i) => room.rect(x, 104 + (i % 2) * 10, 1, 10).fill("#a07c4e")); // 竖缝错缝
+    world.addChild(room);
+
+    // 大书架：三排，每排放满书（书脊颜色用固定哈希，呼应 gen_pixel_art.py 的确定性散点手法）
+    const BOOK_COLS = ["#b5543f", "#4a5a78", "#6f9457", "#c9a86a", "#7a3b2e", "#4f8cb5"];
+    const shelf = new PIXI.Graphics();
+    shelf.rect(40, 24, 160, 76).fill("#5d4326");                         // 外框
+    shelf.rect(44, 28, 152, 68).fill("#2e241a");                         // 内腔
+    [46, 67, 93].forEach((by, row) => {                                  // by = 该排隔板顶部 y
+      let x = 46;
+      while (x < 194) {
+        const w = 3 + ((x * 5 + row * 3) % 3);                           // 书厚 3~5
+        const hMax = row === 2 ? 22 : 17;
+        const h = hMax - 5 + ((x * 7 + row * 13) % 6);                   // 书高
+        shelf.rect(x, by - h, w, h).fill(BOOK_COLS[(x * 3 + row * 11) % 6]);
+        x += w + 1;
+      }
+      shelf.rect(44, by, 152, 3).fill("#5d4326");                        // 隔板
+    });
+    world.addChild(shelf);
+
+    // 长者桌前一块地毯
+    const rug = new PIXI.Graphics();
+    rug.rect(64, 126, 112, 20).fill("#c25b4a");
+    rug.rect(68, 129, 104, 14).fill("#d06a55");
+    world.addChild(rug);
+
+    // 空气里慢慢上浮的尘埃（室内氛围）
+    const motes = [[70, 60, 5], [150, 44, 4], [205, 70, 6]].map(([x, y, sp]) => {
+      const m = new PIXI.Graphics();
+      m.circle(0, 0, 1).fill({ color: "#ffffff", alpha: 0.35 });
+      m.x = x; m.y = y;
+      world.addChild(m);
+      return { m, sp };
+    });
+
+    // 长者伏案（帧图含桌子；底边锚定在地毯上）
+    const elderTex = FRAMES_BODA.map(r => makeTexture(r, PAL_BODA));
+    const elder = new PIXI.Sprite(elderTex[0]);
+    elder.anchor.set(0.5, 1);
+    elder.x = 120;
+    elder.y = 134;
+    world.addChild(elder);
+
+    const n = FRAMES_BODA.length;
+    return {
+      n,
+      fps: 6,
+      lines: READ_LINES,
+      sayFn: null,
+      apply(v) { elder.texture = elderTex[Math.floor(v) % n]; },
+      tick(dsec, playing) {
+        if (!playing) return;
+        for (const { m, sp } of motes) {
+          m.y -= dsec * sp;
+          if (m.y < 20) m.y = 95;
+        }
+      }
+    };
+  }
+
+  // ===== 动画清单（顺序对应 INFO） =====
+  const ANIMS = [
+    { name: "源远流长", build: buildYuan, info: INFO[0] },
+    { name: "连绵不绝", build: buildLianmian, info: INFO[1] },
+    { name: "博大精深", build: buildBoda, info: INFO[2] }
+  ];
+
+  (async () => {
+    if (typeof PIXI === "undefined") {
+      document.getElementById("stage").innerHTML =
+        "<p style='line-height:1.6'>pixi.js 加载失败：请检查网络后刷新，或把 pixi.min.js 下载到本地改为本地引用。</p>";
+      return;
+    }
+
+    const app = new PIXI.Application();
+    await app.init({ width: W * SCALE, height: H * SCALE, background: "#fdf3d6", antialias: false });
+    document.getElementById("stage").appendChild(app.canvas);
+
+    const world = new PIXI.Container();
+    world.scale.set(SCALE);
+    app.stage.addChild(world);
+
+    // ===== 成语切换标签 =====
+    const tabsEl = document.getElementById("tabs");
+    ANIMS.forEach((a, i) => {
+      const b = document.createElement("button");
+      b.textContent = a.name;
+      b.addEventListener("click", () => setAnim(i));
+      tabsEl.appendChild(b);
+    });
+
+    // ===== 文字面板 =====
+    function fillInfo(a) {
+      document.getElementById("idiomTitle").textContent = a.info.成语;
+      const py = document.createElement("span");
+      py.id = "idiomPinyin";
+      py.textContent = a.info.拼音;
+      document.getElementById("idiomTitle").appendChild(py);
+      document.getElementById("idiomMeaning").textContent = a.info.解释;
+      document.getElementById("idiomScene").textContent = a.info.画面;
+      document.getElementById("idiomMemory").textContent = a.info.记忆方法;
+    }
+
+    // ===== 播放器（连续播放头 0→N，呼应 runner.html；倍速同时作用于帧与连续运动） =====
+    const slider = document.getElementById("timeline");
+    const label = document.getElementById("frameLabel");
+    const sayEl = document.getElementById("say");
+    const playBtn = document.getElementById("playBtn");
+    const speedSel = document.getElementById("speedSel");
+    let anim = null, t = 0, playing = true, speed = 1;
+
+    function setAnim(i) {
+      for (const c of world.removeChildren()) c.destroy({ children: true, texture: true, textureSource: true });
+      anim = ANIMS[i].build(world);
+      t = 0;
+      slider.max = String(anim.n);
+      slider.value = 0;
+      [...tabsEl.children].forEach((b, j) => b.classList.toggle("active", j === i));
+      fillInfo(ANIMS[i]);
+      apply(0);
+    }
+
+    function apply(v) {
+      const f = Math.floor(v) % anim.n;
+      anim.apply(v);
+      label.textContent = `第 ${f + 1} / ${anim.n} 帧`;
+      sayEl.textContent = anim.sayFn ? anim.sayFn() : (anim.lines ? anim.lines[f] : "");
+    }
+
+    playBtn.addEventListener("click", () => {
+      playing = !playing;
+      playBtn.textContent = playing ? "⏸ 暂停" : "▶ 播放";
+    });
+    speedSel.addEventListener("change", () => { speed = +speedSel.value; });
+    slider.addEventListener("input", () => { t = +slider.value; apply(t); });
+
+    app.ticker.add(() => {
+      const d = app.ticker.deltaMS / 1000;
+      const ds = d * speed;                               // 倍速：帧节奏与连续运动同乘
+      if (playing) {
+        t = (t + ds * anim.fps) % anim.n;
+        slider.value = t;
+      }
+      anim.tick(ds, playing);
+      apply(t);
+    });
+
+    setAnim(0);
+  })();
+  </script>
+</body>
+</html>
