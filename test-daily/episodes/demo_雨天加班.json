@@ -1,0 +1,19 @@
+{
+  "date": "12月8日",
+  "weather": "小雨",
+  "pace": 1.2,
+  "beats": [
+    {"beat": "sleep", "vars": {"clock": "01:10"}},
+    {"beat": "wake_up", "vars": {"clock": "07:20"}},
+    {"beat": "wash"},
+    {"beat": "commute_am", "vars": {"rain": true}},
+    {"beat": "desk_morning"},
+    {"beat": "ai_work", "vars": {"task": "帮忙看一下这段为什么会超时"}},
+    {"beat": "lunch", "vars": {"dishes": "土豆鸡块 · 麻婆豆腐 · 米饭", "together": false}},
+    {"beat": "desk_afternoon", "vars": {"overtime": true}},
+    {"beat": "commute_pm", "vars": {"rain": true}},
+    {"beat": "phone_night", "vars": {"t0": "23:30", "t1": "02:00"}},
+    {"beat": "late_sleep", "vars": {"clock": "02:30"}},
+    {"beat": "end", "vars": {"motto": "明天，还会下雨吧"}}
+  ]
+}

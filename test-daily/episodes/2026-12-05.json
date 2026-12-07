@@ -1,0 +1,22 @@
+{
+  "date": "12月5日",
+  "weather": "晴",
+  "pace": 1.25,
+  "beats": [
+    {"beat": "sleep", "vars": {"clock": "06:50"}},
+    {"beat": "wake_up", "vars": {"clock": "07:00"}},
+    {"beat": "wash"},
+    {"beat": "leave_home", "vars": {"pack": "R"}},
+    {"beat": "commute_am", "vars": {"rain": false}},
+    {"beat": "desk_morning"},
+    {"beat": "breakfast", "vars": {"meal": "包子 · 白粥"}},
+    {"beat": "ai_work", "vars": {"task": "把登录接口改成异步的"}},
+    {"beat": "lunch", "vars": {"dishes": "番茄炒蛋 · 青菜 · 红烧肉", "together": true}},
+    {"beat": "desk_afternoon", "vars": {"overtime": false}},
+    {"beat": "dinner", "vars": {"food": "一碗面"}},
+    {"beat": "walk_pm", "vars": {"speed": 30}},
+    {"beat": "phone_night", "vars": {"t0": "22:00", "t1": "01:00"}},
+    {"beat": "late_sleep"},
+    {"beat": "end", "vars": {"motto": "明天也要上班"}}
+  ]
+}
