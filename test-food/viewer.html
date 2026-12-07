@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>像素动画 · 预览</title>
+<style>
+:root{--bg:#1c1a18;--panel:#2b2825;--line:#4a443c;--ink:#f4ecd8;--dim:#a89f90;--accent:#e2b04a}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.5 "Microsoft YaHei","PingFang SC",sans-serif;overflow:hidden}
+header{display:flex;align-items:center;gap:16px;padding:8px 14px;background:var(--panel);border-bottom:1px solid var(--line);flex:none}
+h1{font-size:16px;margin:0;font-weight:600}
+#tabs{display:flex;gap:6px;flex-wrap:wrap}
+#tabs a{padding:3px 12px;border:1px solid var(--line);border-radius:14px;color:var(--dim);cursor:pointer;text-decoration:none}
+#tabs a.cur{color:var(--bg);background:var(--accent);border-color:var(--accent)}
+#meta{color:var(--dim);margin-left:auto;white-space:nowrap}
+main{flex:1;display:flex;min-height:0}
+.stagewrap{flex:1;position:relative;display:flex;min-width:0}
+#stage{flex:1;position:relative;display:flex;overflow:auto;background:#121110}
+#view{margin:auto;flex:none;image-rendering:pixelated;cursor:grab;touch-action:none}
+#view.smooth{image-rendering:auto}
+#view.panning{cursor:grabbing}
+#busy{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 16px;background:rgba(0,0,0,.75);border-radius:6px;pointer-events:none;display:none}
+.keys{margin-top:8px;color:var(--dim);font-size:12px;line-height:1.7}
+aside{width:360px;flex:none;display:flex;flex-direction:column;border-left:1px solid var(--line);background:var(--panel);min-height:0}
+.now{padding:10px 14px;border-bottom:1px solid var(--line)}
+#clock{font:600 26px/1.2 Consolas,monospace;color:var(--accent)}
+#counter{color:var(--dim);font-size:12px}
+#beat{margin-top:4px}
+#line{margin-top:2px;color:var(--dim);min-height:21px;user-select:text;cursor:text}
+#shots{flex:1;overflow:auto;list-style:none;margin:0;padding:6px 0}
+#shots li{display:grid;grid-template-columns:26px 1fr 62px;gap:0 6px;padding:5px 14px;cursor:pointer;border-left:3px solid transparent}
+#shots li:hover{background:#35312d}
+#shots li.cur{background:#3a342e;border-left-color:var(--accent)}
+#shots .n{color:var(--dim)}
+#shots .r{color:var(--dim);font:12px Consolas,monospace;text-align:right}
+#shots .l{grid-column:2/4;color:var(--dim);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+footer{flex:none;display:flex;align-items:center;gap:8px;padding:8px 14px;background:var(--panel);border-top:1px solid var(--line)}
+button{font:inherit;color:var(--ink);background:#3a3530;border:1px solid var(--line);border-radius:4px;padding:4px 10px;cursor:pointer}
+button:hover{background:#4a443c}
+#play{width:52px;font-size:15px}
+#bar{position:relative;flex:1;height:26px;cursor:pointer;outline:none;min-width:120px}
+#track,#played{position:absolute;left:0;right:0;top:11px;height:4px}
+#track{background:#151311;overflow:hidden}
+#played{background:var(--accent);width:0;pointer-events:none}
+.seg{position:absolute;top:0;bottom:0;width:1px;background:#6b6358}
+#thumb{position:absolute;top:5px;width:3px;height:16px;margin-left:-1px;background:var(--ink);pointer-events:none}
+#tip{position:absolute;bottom:26px;transform:translateX(-50%);padding:1px 6px;background:#000;color:var(--ink);font:12px Consolas,monospace;border-radius:3px;white-space:nowrap;display:none;pointer-events:none}
+#clock2{font:13px Consolas,monospace;color:var(--dim);white-space:nowrap}
+select{font:inherit;color:var(--ink);background:#3a3530;border:1px solid var(--line);border-radius:4px;padding:3px}
+@media (max-width:900px){aside{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>像素动画</h1>
+  <nav id="tabs"></nav>
+  <span id="meta"></span>
+</header>
+<main>
+  <div class="stagewrap">
+    <div id="stage"><canvas id="view" width="432" height="768"></canvas></div>
+    <div id="busy">加载中…</div>
+  </div>
+  <aside>
+    <div class="now">
+      <div id="clock">--:--.--</div>
+      <div id="counter"></div>
+      <div id="beat"></div>
+      <div id="line" title="这一段的建议旁白，可以选中复制"></div>
+      <div class="keys">空格 播放 · ← → 逐帧 · ↑ ↓ 一秒 · PgUp PgDn 换镜头<br>滚轮 放大 · 拖动 平移 · [ ] 变速</div>
+    </div>
+    <ul id="shots"></ul>
+  </aside>
+</main>
+<footer>
+  <button id="back1s" title="后退 1 秒（↓ / j）">◀◀</button>
+  <button id="prev" title="上一帧（←）">◀</button>
+  <button id="play" title="播放 / 暂停（空格）">▶</button>
+  <button id="next" title="下一帧（→）">▶</button>
+  <button id="fwd1s" title="前进 1 秒（↑ / l）">▶▶</button>
+  <div id="bar" tabindex="0" role="slider" aria-label="播放进度">
+    <div id="track"><div id="played"></div></div>
+    <div id="thumb"></div>
+    <div id="tip"></div>
+  </div>
+  <span id="clock2"></span>
+  <select id="speed" title="播放速度（[ 和 ]）">
+    <option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+    <option value="1" selected>1×</option><option value="2">2×</option>
+  </select>
+  <select id="zoom" title="放大（滚轮，或 − 和 =）"></select>
+</footer>
+<!--EPISODES-->
+<script>
+(function () {
+  'use strict';
+  var LIST = window.EPISODES || [];   // 每一期的 data.js 往这里塞一份：帧数、镜头、旁白
+  var q = new URLSearchParams(location.search);
+  var $ = function (id) { return document.getElementById(id); };
+  var view = $('view'), stage = $('stage'), ctx = view.getContext('2d');
+  var cache = new Map();        // 帧号 → 图片。只留当前帧附近的一截
+  var ep = null, frame = 0, playing = false, speed = 1, acc = 0, last = 0;
+  var zoom = 1, fitZoom = 1, zoomMode = 'fit';
+  var curShot = -1;
+
+  function load(i) {
+    if (i < 0 || i >= ep.frames || cache.has(i)) return;
+    var im = new Image();
+    im.onload = function () { im.ok = true; if (i === frame) show(); };
+    im.onerror = function () { im.bad = true; if (i === frame) show(); };
+    im.src = ep.dir + '/' + String(i).padStart(4, '0') + '.png';
+    cache.set(i, im);
+  }
+  function preload() {          // 当前帧往后读 5 秒的量；离得远又早读进来的，让浏览器自己回收
+    for (var i = frame; i < Math.min(ep.frames, frame + 60); i++) load(i);
+    if (cache.size > 400) cache.forEach(function (im, k) { if (Math.abs(k - frame) > 200) cache.delete(k); });
+  }
+  function ts(sec) {            // 00:38.50，和配音稿一个写法
+    var m = Math.floor(sec / 60), s = Math.floor(sec) % 60, c = Math.floor(sec * 100 + 1e-6) % 100;
+    return (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s + '.' + (c < 10 ? '0' : '') + c;
+  }
+  function shotAt(f) {          // 第 f 帧落在第几个镜头里
+    var t = f / ep.fps;
+    for (var i = ep.shots.length - 1; i >= 0; i--) if (t >= ep.shots[i].t - 1e-6) return i;
+    return 0;
+  }
+  function show() {             // 画面、时间、镜头列表，都跟着当前帧走
+    var im = cache.get(frame), busy = $('busy');
+    if (im && im.ok) { ctx.drawImage(im, 0, 0); busy.style.display = 'none'; }
+    else {
+      busy.textContent = im && im.bad ? '找不到第 ' + (frame + 1) + ' 帧的图片，先运行 python build.py' : '加载中… 第 ' + (frame + 1) + ' 帧';
+      busy.style.display = 'block';
+    }
+    var k = shotAt(frame), sh = ep.shots[k], t = frame / ep.fps, dur = ep.frames / ep.fps;
+    $('clock').textContent = ts(t);
+    $('counter').textContent = '第 ' + (frame + 1) + ' / ' + ep.frames + ' 帧　镜头 ' + (k + 1) + ' / ' + ep.shots.length + '　' + ts(sh.t) + ' – ' + ts(sh.t + sh.dur);
+    $('beat').textContent = sh.beat;
+    $('line').textContent = sh.line;
+    $('clock2').textContent = ts(t) + ' / ' + ts(dur);
+    var pos = 100 * frame / Math.max(1, ep.frames - 1);
+    $('played').style.width = pos + '%';
+    $('thumb').style.left = pos + '%';
+    $('bar').setAttribute('aria-valuenow', t.toFixed(2));
+    $('bar').setAttribute('aria-valuetext', ts(t));
+    $('bar').setAttribute('aria-valuemax', dur.toFixed(2));
+    if (k !== curShot) {
+      curShot = k;
+      var rows = $('shots').children;
+      for (var i = 0; i < rows.length; i++) rows[i].className = i === k ? 'cur' : '';
+      if (rows[k].scrollIntoView) rows[k].scrollIntoView({ block: 'nearest' });
+    }
+  }
+  function seek(f) {
+    frame = Math.max(0, Math.min(ep.frames - 1, f));
+    show(); preload();
+    try { history.replaceState(null, '', '#t=' + (frame / ep.fps).toFixed(4)); } catch (err) {}  // 网址能直接定位到这一帧
+  }
+  function seekTime(t) { seek(Math.floor(t * ep.fps + 1e-6)); }
+  function play(on) {
+    if (on && frame >= ep.frames - 1) { frame = 0; show(); }   // 播到头了再按播放，从头来
+    playing = on; acc = 0; last = performance.now();
+    $('play').textContent = on ? '❚❚' : '▶';
+    if (on) requestAnimationFrame(loop);
+  }
+  function loop(now) {
+    if (!playing) return;
+    acc += Math.min(0.2, (now - last) / 1000) * speed;   // 切走再切回来，不要一口气快进
+    last = now;
+    var step = 1 / ep.fps;
+    while (acc >= step && frame < ep.frames - 1) {
+      acc -= step; frame++;
+      if (!cache.get(frame) || !(cache.get(frame).ok || cache.get(frame).bad)) { acc = 0; break; }   // 这一帧还没读进来，停在原地等
+    }
+    if (frame >= ep.frames - 1) { show(); play(false); return; }   // 播到头
+    show(); preload();
+    requestAnimationFrame(loop);
+  }
+
+  // ---- 放大 ----
+  function calcFit() {          // 整个画面放进窗口用的倍数，顺便把倍数菜单列出来
+    var raw = Math.max(0.1, Math.min((stage.clientWidth - 16) / view.width, (stage.clientHeight - 16) / view.height));
+    fitZoom = raw >= 1 ? Math.floor(raw + 1e-6) : raw;   // 能放大时就取整数倍，像素才不会忽宽忽窄
+    var html = '<option value="fit">适应窗口</option>';
+    [1, 2, 3, 4, 5, 6].forEach(function (z) { if (z > fitZoom + 0.01) html += '<option value="' + z + '">' + z + '×</option>'; });
+    $('zoom').innerHTML = html;
+  }
+  function levels() { return [fitZoom].concat([1, 2, 3, 4, 5, 6].filter(function (z) { return z > fitZoom + 0.01; })); }
+  function applyZoom() {
+    view.style.width = view.width * zoom + 'px';
+    view.style.height = view.height * zoom + 'px';
+    view.className = zoom < 1 ? 'smooth' : '';   // 缩得比原图还小时，硬边反而难看
+    var sel = $('zoom'), v = zoomMode === 'fit' ? 'fit' : String(zoom);
+    if (!sel.querySelector('option[value="' + v + '"]')) sel.insertAdjacentHTML('beforeend', '<option value="' + v + '">' + zoom + '×</option>');
+    sel.value = v;
+  }
+  function fit() { calcFit(); zoom = fitZoom; zoomMode = 'fit'; applyZoom(); }
+  function setZoom(z, e) {       // 换倍数时，鼠标指着（或屏幕中央）的那个点尽量不动
+    calcFit();
+    var k0 = zoom, px, py;
+    if (e && e.clientX !== undefined) {
+      var r = view.getBoundingClientRect();
+      px = (e.clientX - r.left) / k0; py = (e.clientY - r.top) / k0;
+    } else {
+      px = (stage.clientWidth / 2 + stage.scrollLeft) / k0;
+      py = (stage.clientHeight / 2 + stage.scrollTop) / k0;
+    }
+    zoom = z; zoomMode = 'zoom'; applyZoom();
+    stage.scrollLeft += px * (z - k0); stage.scrollTop += py * (z - k0);
+  }
+  function zoomStep(dir, e) {    // 在「适应窗口」和整数倍之间一档一档走
+    var ls = levels(), i = 0, best = Infinity;
+    if (zoomMode !== 'fit') ls.forEach(function (z, j) { if (Math.abs(z - zoom) < best) { best = Math.abs(z - zoom); i = j; } });
+    i = Math.max(0, Math.min(ls.length - 1, i + dir));
+    if (i === 0) fit(); else setZoom(ls[i], e);
+  }
+  var wheelAt = 0;
+  stage.addEventListener('wheel', function (e) {   // 触控板一下会滚出很多小事件，120 毫秒内的合并算一档
+    if (!ep) return;
+    e.preventDefault();
+    var now = performance.now();
+    if (!e.deltaY || (now - wheelAt < 120 && Math.abs(e.deltaY) < 50)) return;
+    wheelAt = now;
+    zoomStep(e.deltaY < 0 ? 1 : -1, e);
+  }, { passive: false });
+  $('zoom').addEventListener('change', function () {
+    if (this.value === 'fit') fit(); else setZoom(parseInt(this.value, 10));
+    this.blur();
+  });
+  window.addEventListener('resize', function () { if (ep && zoomMode === 'fit') fit(); });
+
+  // ---- 在画面上拖动平移；没拖动就算点了一下 ----
+  var drag = null;
+  view.addEventListener('pointerdown', function (e) {
+    drag = { x: e.clientX, y: e.clientY, sx: stage.scrollLeft, sy: stage.scrollTop, moved: false, id: e.pointerId };
+    try { view.setPointerCapture(e.pointerId); } catch (err) {}
+  });
+  view.addEventListener('pointermove', function (e) {
+    if (!drag) return;
+    var dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved) {
+      if (Math.abs(dx) + Math.abs(dy) < 4) return;
+      drag.moved = true; view.classList.add('panning');
+    }
+    stage.scrollLeft = drag.sx - dx; stage.scrollTop = drag.sy - dy;
+  });
+  view.addEventListener('pointerup', function (e) {
+    if (!drag) return;
+    var moved = drag.moved, id = drag.id;
+    drag = null; view.classList.remove('panning');
+    try { view.releasePointerCapture(id); } catch (err) {}
+    if (!moved && ep) play(!playing);
+  });
+  view.addEventListener('pointercancel', function () { drag = null; view.classList.remove('panning'); });
+
+  // ---- 进度条：按住拖动时暂停，松手后接着播 ----
+  var bar = $('bar'), scrub = null;
+  function barFrame(e) {
+    var r = bar.getBoundingClientRect();
+    return Math.round(Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (ep.frames - 1));
+  }
+  function tipAt(e) {
+    var r = bar.getBoundingClientRect(), tip = $('tip'), f = barFrame(e);
+    tip.textContent = ts(f / ep.fps) + '  ' + ep.shots[shotAt(f)].beat;
+    tip.style.left = 100 * Math.max(0.06, Math.min(0.94, (e.clientX - r.left) / r.width)) + '%';
+    tip.style.display = 'block';
+  }
+  bar.addEventListener('pointerdown', function (e) {
+    if (!ep) return;
+    scrub = { was: playing, id: e.pointerId };
+    play(false);
+    try { bar.setPointerCapture(e.pointerId); } catch (err) {}
+    seek(barFrame(e)); tipAt(e);
+    e.preventDefault();
+  });
+  bar.addEventListener('pointermove', function (e) { if (ep) { if (scrub) seek(barFrame(e)); tipAt(e); } });
+  bar.addEventListener('pointerup', function () { if (scrub) { var was = scrub.was; scrub = null; if (was) play(true); } });
+  bar.addEventListener('pointercancel', function () { if (scrub) { var was = scrub.was; scrub = null; if (was) play(true); } });
+  bar.addEventListener('pointerleave', function () { $('tip').style.display = 'none'; });
+
+  // ---- 按钮和键盘 ----
+  function act(id, fn) { $(id).addEventListener('click', function () { if (ep) fn(); this.blur(); }); }
+  act('play', function () { play(!playing); });
+  act('prev', function () { seek(frame - 1); });
+  act('next', function () { seek(frame + 1); });
+  act('back1s', function () { seek(frame - ep.fps); });
+  act('fwd1s', function () { seek(frame + ep.fps); });
+  $('speed').addEventListener('change', function () { speed = parseFloat(this.value); this.blur(); });
+  function stepSpeed(dir) {
+    var opts = [0.25, 0.5, 1, 2];
+    speed = opts[Math.max(0, Math.min(3, opts.indexOf(speed) + dir))];
+    $('speed').value = String(speed);
+  }
+  document.addEventListener('keydown', function (e) {
+    if (!ep || e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'SELECT' || tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'BUTTON') return;   // 焦点在控件上时，按键归控件
+    var fps = ep.fps, k = shotAt(frame);
+    if (e.key === ' ' || e.key === 'k') play(!playing);
+    else if (e.key === 'ArrowLeft') seek(frame - (e.shiftKey ? fps : 1));
+    else if (e.key === 'ArrowRight') seek(frame + (e.shiftKey ? fps : 1));
+    else if (e.key === 'ArrowDown' || e.key === 'j') seek(frame - fps);
+    else if (e.key === 'ArrowUp' || e.key === 'l') seek(frame + fps);
+    else if (e.key === 'PageUp' && k > 0) seek(Math.round(ep.shots[k - 1].t * fps));
+    else if (e.key === 'PageDown' && k < ep.shots.length - 1) seek(Math.round(ep.shots[k + 1].t * fps));
+    else if (e.key === 'Home') seek(0);
+    else if (e.key === 'End') seek(ep.frames - 1);
+    else if (e.key === '[' || e.key === ']') stepSpeed(e.key === ']' ? 1 : -1);
+    else if (e.key === '-' || e.key === '_' || e.key === '=' || e.key === '+') zoomStep(e.key === '-' || e.key === '_' ? -1 : 1);
+    else return;
+    e.preventDefault();
+  });
+
+  // ---- 换一期 ----
+  function open(k) {
+    ep = LIST[k]; play(false); cache.clear(); frame = 0; curShot = -1;
+    var tabs = $('tabs').children;
+    for (var i = 0; i < tabs.length; i++) tabs[i].className = i === k ? 'cur' : '';
+    var list = $('shots'), track = $('track'), dur = ep.frames / ep.fps;
+    list.innerHTML = '';
+    track.querySelectorAll('.seg').forEach(function (m) { track.removeChild(m); });
+    ep.shots.forEach(function (sh, i) {
+      var li = document.createElement('li');
+      [['n', i + 1], ['b', sh.beat], ['r', ts(sh.t)], ['l', sh.line]].forEach(function (p) {
+        var s = document.createElement('span');
+        s.className = p[0]; s.textContent = p[1];
+        li.appendChild(s);
+      });
+      li.onclick = function () { seek(Math.round(sh.t * ep.fps)); };
+      list.appendChild(li);
+      if (i) {   // 进度条上每个镜头开头画一道竖线
+        var m = document.createElement('div');
+        m.className = 'seg'; m.style.left = 100 * sh.t / dur + '%';
+        track.appendChild(m);
+      }
+    });
+    $('meta').textContent = ep.date + (ep.weather ? '　' + ep.weather : '') + '　' + ep.frames + ' 帧 · ' + ts(dur);
+    view.width = ep.w; view.height = ep.h;
+    stage.scrollLeft = 0; stage.scrollTop = 0;
+    document.title = ep.name + ' · 像素动画';
+    fit();
+    seek(0);
+  }
+  LIST.forEach(function (e, i) {
+    var a = document.createElement('a');
+    a.textContent = e.label; a.title = e.name;
+    a.onclick = function (ev) { ev.preventDefault(); open(i); };
+    $('tabs').appendChild(a);
+  });
+
+  if (!LIST.length) {
+    $('busy').textContent = '还没有预览帧，先运行 python build.py';
+    $('busy').style.display = 'block';
+    return;
+  }
+  var k = 0, want = q.get('e');
+  LIST.forEach(function (e, i) { if (e.name === want) k = i; });
+  var t = parseFloat(q.get('t') || (location.hash.match(/t=([\d.]+)/) || [])[1]);  // 先读网址，open() 会把网址里的时间点改成 0
+  open(k);
+  if (t > 0) seekTime(t);
+  var z = parseFloat(q.get('z'));
+  if (z > 0) setZoom(z);
+})();
+</script>
+</body>
+</html>
